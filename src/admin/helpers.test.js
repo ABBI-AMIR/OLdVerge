@@ -185,3 +185,17 @@ describe('misc', () => {
     expect(a.length).toBeGreaterThanOrEqual(16);
   });
 });
+
+describe('deliveryAddress', () => {
+  it('formats the saved checkout address exactly, skipping empty parts', async () => {
+    const { deliveryAddress } = await import('./helpers.js');
+    expect(deliveryAddress({ recipient: 'Ali Khan', phone: '+92 300 1234567', line1: 'House 12, Street 4, Gulgasht', line2: '', city: 'Multan', province: 'Punjab', postal_code: '60000', country: 'PK' }))
+      .toEqual({ recipient: 'Ali Khan', phone: '+92 300 1234567', lines: ['House 12, Street 4, Gulgasht', 'Multan, Punjab 60000', 'Pakistan'] });
+    expect(deliveryAddress({ line1: 'Flat 3', line2: 'Near the mosque', city: 'Lahore', province: 'Punjab' }).lines).toEqual(['Flat 3', 'Near the mosque', 'Lahore, Punjab', 'Pakistan']);
+  });
+
+  it('returns nothing for a missing or malformed address', async () => {
+    const { deliveryAddress } = await import('./helpers.js');
+    for (const value of [null, undefined, 'text', [], {}]) expect(deliveryAddress(value).lines).toEqual([]);
+  });
+});

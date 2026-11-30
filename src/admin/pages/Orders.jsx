@@ -3,13 +3,30 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAction, useAdmin, useLoad, useNotice } from '../hooks.js';
-import { NEXT_FULFILMENT, RETURN_NEXT, canCancel, canRequestRefund, parsePkr, refundCeiling, validateHttpsUrl } from '../helpers.js';
+import { NEXT_FULFILMENT, RETURN_NEXT, canCancel, canRequestRefund, deliveryAddress, parsePkr, refundCeiling, validateHttpsUrl } from '../helpers.js';
 import { Badge, Button, Card, CheckInput, DateText, Definition, LoadState, Money, NoticeSlot, PageHeader, Pager, SelectInput, StatusBadge, TableWrap, TextArea, TextInput, useConfirm } from '../ui.jsx';
 
 const PAGE = 25;
 const FULFILMENT = ['unfulfilled', 'processing', 'shipped', 'delivered', 'cancelled'];
 const PAYMENT = ['unpaid', 'pending', 'paid', 'failed', 'refunded', 'partially_refunded'];
 const opt = (list, all) => [{ value: '', label: all }, ...list.map((v) => ({ value: v, label: v.replace(/_/g, ' ') }))];
+const telHref = (phone) => `tel:${String(phone).replace(/[^0-9+]/g, '')}`;
+
+/**
+ * The delivery address for an order list row, exactly as entered at checkout. The recipient and delivery phone
+ * are shown only when they differ from the customer's own name and phone, so nothing is repeated.
+ */
+export function DeliveryAddressCell({ row }) {
+  const { recipient, phone, lines } = deliveryAddress(row.shipping_address);
+  if (!lines.length) return <span className="ovad-muted">Not recorded</span>;
+  return (
+    <address className="ovad-address">
+      {recipient && recipient !== row.customer_name ? <><strong>{recipient}</strong><br /></> : null}
+      {lines.map((line, index) => <span key={index}>{index > 0 ? <br /> : null}{line}</span>)}
+      {phone && phone !== row.customer_phone ? <><br /><a className="ovad-link" href={telHref(phone)}>{phone}</a></> : null}
+    </address>
+  );
+}
 
 export function OrdersList() {
   const { gateway } = useAdmin();
@@ -37,7 +54,7 @@ export function OrdersList() {
 
   return (
     <>
-      <PageHeader title="Orders" lead="Search by order number, customer name, email or phone. Open an order for the full delivery address." />
+      <PageHeader title="Orders" lead="Search by order number, customer name, email or phone. The delivery address is exactly what the customer entered at checkout." />
       <Card>
         <form className="ovad-filters" onSubmit={(event) => { event.preventDefault(); update({ q: draft.trim() }); }}>
           <TextInput label="Search" type="search" value={draft} onChange={setDraft} />
@@ -50,13 +67,14 @@ export function OrdersList() {
         <LoadState loading={list.loading} error={list.error} data={list.data} onRetry={list.reload} empty={list.data && rows.length === 0} emptyText="No orders match.">
           <TableWrap label="Orders">
             <table className="ovad-table">
-              <thead><tr><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Customer</th><th scope="col">Items</th><th scope="col">Total</th><th scope="col">Payment</th><th scope="col">Fulfilment</th><th scope="col">Flags</th></tr></thead>
+              <thead><tr><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Customer</th><th scope="col">Deliver to</th><th scope="col">Items</th><th scope="col">Total</th><th scope="col">Payment</th><th scope="col">Fulfilment</th><th scope="col">Flags</th></tr></thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
                     <td><Link to={`/admin/orders/${row.id}`}>{row.order_number}</Link></td>
                     <td><DateText value={row.placed_at} /></td>
-                    <td>{row.customer_name}<br /><small>{row.customer_email}</small>{row.customer_phone ? <><br /><small><a href={`tel:${row.customer_phone.replace(/[^0-9+]/g, '')}`}>{row.customer_phone}</a></small></> : null}{row.shipping_city ? <><br /><small>{[row.shipping_city, row.shipping_province].filter(Boolean).join(', ')}</small></> : null}</td>
+                    <td>{row.customer_name}<br /><small>{row.customer_email}</small>{row.customer_phone ? <><br /><small><a href={telHref(row.customer_phone)}>{row.customer_phone}</a></small></> : null}</td>
+                    <td><DeliveryAddressCell row={row} /></td>
                     <td>{row.item_count}</td>
                     <td><Money value={row.total_pkr} /></td>
                     <td><StatusBadge value={row.payment_status} /><br /><small>{row.payment_method_label}</small></td>

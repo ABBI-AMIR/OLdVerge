@@ -203,3 +203,8 @@
   .ovad *, .ovad *::before, .ovad *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .ovad-spinner { border-top-color: var(--ovad-line); border-right-color: var(--ovad-ink); }
 }
+
+/* Delivery address in order lists (exactly as entered at checkout). */
+.ovad-address { font-style: normal; line-height: 1.45; min-width: 180px; max-width: 280px; white-space: normal; overflow-wrap: anywhere; }
+.ovad-address strong { font-weight: 600; }
+.ovad-muted { color: #8a8174; }
