@@ -37,7 +37,7 @@ export function OrdersList() {
 
   return (
     <>
-      <PageHeader title="Orders" lead="Search by order number, customer name or email." />
+      <PageHeader title="Orders" lead="Search by order number, customer name, email or phone. Open an order for the full delivery address." />
       <Card>
         <form className="ovad-filters" onSubmit={(event) => { event.preventDefault(); update({ q: draft.trim() }); }}>
           <TextInput label="Search" type="search" value={draft} onChange={setDraft} />
@@ -56,7 +56,7 @@ export function OrdersList() {
                   <tr key={row.id}>
                     <td><Link to={`/admin/orders/${row.id}`}>{row.order_number}</Link></td>
                     <td><DateText value={row.placed_at} /></td>
-                    <td>{row.customer_name}<br /><small>{row.customer_email}</small></td>
+                    <td>{row.customer_name}<br /><small>{row.customer_email}</small>{row.customer_phone ? <><br /><small><a href={`tel:${row.customer_phone.replace(/[^0-9+]/g, '')}`}>{row.customer_phone}</a></small></> : null}{row.shipping_city ? <><br /><small>{[row.shipping_city, row.shipping_province].filter(Boolean).join(', ')}</small></> : null}</td>
                     <td>{row.item_count}</td>
                     <td><Money value={row.total_pkr} /></td>
                     <td><StatusBadge value={row.payment_status} /><br /><small>{row.payment_method_label}</small></td>
@@ -72,6 +72,20 @@ export function OrdersList() {
       </Card>
     </>
   );
+}
+
+/** The delivery address as readable rows; the delivery phone is shown only when it differs from the contact phone. */
+export function deliveryRows(address, contactPhone) {
+  if (!address || typeof address !== 'object') return [['Delivery address', 'Not recorded']];
+  const text = (value) => (value === null || value === undefined || String(value).trim() === '' ? null : String(value).trim());
+  const lines = [text(address.line1), text(address.line2), [text(address.city), text(address.province), text(address.postal_code)].filter(Boolean).join(', ') || null,
+    address.country === 'PK' || !address.country ? 'Pakistan' : text(address.country)].filter(Boolean);
+  const phone = text(address.phone);
+  return [
+    ['Deliver to', text(address.recipient)],
+    ['Delivery address', lines.length ? <span key="a">{lines.map((line, index) => <span key={index}>{index > 0 ? <br /> : null}{line}</span>)}</span> : 'Not recorded'],
+    phone && phone !== text(contactPhone) ? ['Delivery phone', <a key="dp" className="ovad-link" href={`tel:${phone.replace(/[^0-9+]/g, '')}`}>{phone}</a>] : null,
+  ];
 }
 
 // ---------------------------------------------------------------- order detail actions
@@ -253,8 +267,12 @@ export function OrderDetail() {
 
             <Card title="Customer and delivery">
               <div className="ovad-two">
-                <Definition items={[['Name', order.customer_name], ['Email', order.customer_email], ['Phone', order.customer_phone]]} />
-                <Definition items={Object.entries(order.shipping_address || {}).filter(([, value]) => value !== null && value !== '').map(([key, value]) => [key.replace(/_/g, ' '), String(value)])} />
+                <Definition items={[
+                  ['Name', order.customer_name],
+                  ['Email', order.customer_email ? <a key="e" className="ovad-link" href={`mailto:${order.customer_email}`}>{order.customer_email}</a> : null],
+                  ['Phone', order.customer_phone ? <a key="p" className="ovad-link" href={`tel:${order.customer_phone.replace(/[^0-9+]/g, '')}`}>{order.customer_phone}</a> : null],
+                ]} />
+                <Definition items={deliveryRows(order.shipping_address, order.customer_phone)} />
               </div>
               <Definition items={[
                 ['Carrier (manual record)', order.tracking_carrier], ['Tracking number (manual record)', order.tracking_number],

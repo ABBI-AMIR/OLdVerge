@@ -3,34 +3,42 @@
 Guidance for coding sessions. Full detail: `docs/project-handover.md` (history, append-only) and `docs/code-audit.md` (latest audit).
 
 ## Second brain (Obsidian), local only: read first, write last
-The owner keeps project memory in an Obsidian vault at `Downloads/oldv` with notes in `Downloads/oldv/brain/` (this repo is `Downloads/oldv/oldv`, so the notes are at `../brain/`). The vault is **not part of this repository**. If `../brain/` does not exist (for example on a fresh clone), skip this section.
+The owner keeps project memory in an Obsidian vault in the folder above this repo (currently `D:\oldv`), with notes in `../brain/` relative to this repo. The vault is **not part of this repository**. If `../brain/` does not exist (for example on a fresh clone), skip this section.
 - Before any non-trivial task, read `../brain/00 Home.md` and the notes relevant to the task (design: `Brand Rules`; products/copy: `Commerce Rules`, `Products`; status: `Known Issues`, `Launch Blockers`).
 - After every piece of work, add an entry to `../brain/Session Log.md` (what changed, files, verified / not verified). Log owner decisions in `../brain/Decision Log.md` with the reason; update `Known Issues`, `Launch Blockers`, `Roadmap` and topic notes instead of duplicating facts.
 - When the owner says "save this", "remember this" or "add to the brain", file it in the right note and link it with wiki links.
 - Never put secrets in the brain. Mark unverified facts as unverified. Rules: `../brain/How to Use This Brain.md`.
 
 ## Purpose
-OLDVERGE is a watch and menswear brand (Pakistan, prices in PKR). This repo is a **front-end store preview** with a demo shopping journey. Orders are **not open**. All prices are samples.
+OLDVERGE is a watch and menswear brand (Pakistan, prices in PKR). This repo is the **live store** at `oldverge.com`: a React storefront with server-side rendering on Vercel, a Supabase backend and an admin app. **Ordering is open in production** (cash on delivery and Allied Bank transfer, owner-approved 2026-11-13); real customers place real orders. See the Production section at the end.
+
+The code still has two modes (`src/lib/config.js`):
+- **Backend mode** (production and staging): catalogue, prices, stock, checkout, accounts, policies, contact details and the footer notice all come from Supabase. This is what customers see.
+- **Demo mode** (no Supabase variables set, or `VITE_STORE_MODE=demo`): the original sample storefront from `src/data/products.js`, with sample prices and a checkout that sends nothing. It is for local work only. The "Storefront journey (demo mode)" section below describes it.
+
+Treat any statement below that says orders are not open, prices are samples or nothing is sent as a **demo-mode** rule, not a description of the live site.
 
 ## Verified stack (from `package.json`, lockfile, and code)
 - React 19 + Vite 6 (`@vitejs/plugin-react`), plain JS/JSX (no TypeScript), npm (`package-lock.json`). `engines.node` is `^22.13.0 || >=24.0.0` (ESLint 10 and Vitest 5 need it; the production build itself also works on Node 20.19+); CI uses Node 22 (`.nvmrc`).
 - Routing: `react-router-dom` 7, `BrowserRouter` in `src/main.jsx`. Static hosts must rewrite every path to `index.html`.
-- State: `zustand` 5 (`src/store.js`). Only the cart lines, the Buy now item and recent searches persist (localStorage `oldverge-store-v4`). The demo customer's name/email/phone sit in sessionStorage (`ov-demo-customer`); addresses and orders are memory only.
+- State: `zustand` 5 (`src/store.js`). Only the cart lines, the Buy now item and recent searches persist (localStorage `oldverge-store-v4`); signed-in carts also sync to Supabase. In demo mode the sample customer's name/email/phone sit in sessionStorage (`ov-demo-customer`) and addresses and orders are memory only.
+- Server rendering: public pages are rendered by `server/` (`entry.jsx`, `handler.mjs`, `runtime.mjs`, `security.mjs`) through the Vercel function `api/render.js`; the browser hydrates from `src/ssr/`. `npm run build` builds both the client (`dist/`) and the server bundle (`server-dist/`).
 - Motion: `framer-motion` 12 (carousel/hero). Smooth scrolling is `lenis` (one instance in `SmoothScroll.jsx`, `autoRaf`, touch stays native, off under reduced motion). Entrance reveals are `Reveal.jsx`.
 - Icons: `lucide-react`.
 - Styling: **hand-written CSS**: `src/styles.css` (small legacy base), `src/home.css` (current design), `src/store.css` (shop journey). Tailwind 3.4 + PostCSS are installed and only `@tailwind base` is loaded (Preflight, the base reset the layout relies on). **No Tailwind utility classes are used.** Do not write Tailwind utilities, and do not remove the directives, without agreeing it first (see `docs/code-audit.md`).
-- Backend: Supabase (see Backend section). Env vars read: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, optional `VITE_CONTACT_FORM_ENDPOINT` (demo mode only). See `.env.example`.
-- Quality gates: `npm run lint` (ESLint flat config), `npm test` (Vitest, unit tests for money, filters and store), `npm run build`. CI: `.github/workflows/ci.yml`.
+- Backend: Supabase (see Backend section). Browser env vars: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_TURNSTILE_SITE_KEY` (required for production writes), `VITE_STORE_MODE` (`demo` only for intentional demo builds), optional `VITE_CONTACT_FORM_ENDPOINT` (demo mode only). Server/build-only: `SITE_URL`, `OLDVERGE_DEPLOYMENT_TIER`, `STAGING_SUPABASE_URL`, `PRODUCTION_SUPABASE_URL`, `OLDVERGE_PRODUCTION_BACKEND`. See `.env.example`; `src/lib/publicEnv.js` decides what reaches the browser.
+- Quality gates: `npm run lint` (ESLint flat config), `npm test` (Vitest unit tests), `npm run test:db` (database tests on embedded Postgres), `npm run build`, `npm run check:bundle`. CI: `.github/workflows/ci.yml`.
 
 ## Commands
-- `npm ci` (use the lockfile) · `npm run dev` · `npm run lint` · `npm test` · `npm run build` · `npm run preview`
+- `npm ci` (use the lockfile) · `npm run dev` · `npm run lint` · `npm test` · `npm run test:db` · `npm run build` (runs `images:optimize` first) · `npm run check:bundle` · `npm start` (local SSR server) · `npm run preview`
 
 ## Directories
 - `src/App.jsx` routes and redirects, `src/main.jsx` entry, `src/pages.jsx` HomePage and ShopPage (ShopPage only validates the category and renders the shared `CollectionPage`).
-- `src/pages/` Faq, About, Contact, Cart, Checkout, Confirmation, Product, Search, NotFound, `account.jsx`, `support.jsx` (shipping/returns/track order).
+- `src/pages/` Faq, About, Contact, Cart, Checkout, Confirmation, Product, Search, NotFound, `account.jsx`, `support.jsx` (shipping/returns/track order). Backend-mode versions: `src/pages/checkout/` (live checkout and confirmation) and `src/pages/live/` (accounts, sign-in, support, order summary).
+- `src/admin/` the owner's admin app at `/admin` (lazy chunk). `src/ssr/` client hydration for server-rendered pages. `server/` and `api/render.js` the SSR runtime. `supabase/` migrations, Edge Functions, seeds, DB tests and operations SQL. `scripts/` build, backup/restore, schema, load-test and deploy helpers (`scripts/out/` is ignored scratch output).
 - `src/components/` Shell (Header with dropdowns, Footer, product card), CollectionPage, FilterDrawer, CartDrawer, SearchPanel, ContactForm, NewsletterForm, PolicyPage, HomeHero, TiltedGridHero, FeaturedCarousel, ColorExplorer, ProductArt, Reveal, SmoothScroll, BrandLoader, ui.jsx. Product cards are links only (no quick view).
-- `src/data/` `products.js` (**the only product data**), `productBuilders.js`, `demoListings.js` (empty on purpose), `collections.js` (routes, brand ids, nav, breadcrumbs), `quarterZipVariants.js` (swap-in map for real colour photos), `siteInfo.js` (contact details, all null; page meta), `faq.js`, `policies.js`, `imageSizes.js`, `productImages.js`, `productCopy.js`, `sampleCustomer.js`.
-- `src/lib/` `money.js` (**the only price formatter and delivery rules**), `collectionFilters.js` (URL <-> filter state, `sortProducts`), `scrollLock.js` (shared scroll lock: use it, never set `overflow` by hand), `search.js`, `lenisInstance.js`, `useDialogFocus.js`.
+- `src/data/` `catalog.js` and `site.js` (load the catalogue, settings, policies, payment and shipping options from Supabase in backend mode, or demo defaults), `catalogMapper.js` (database rows to UI shapes), `products.js` (**demo-mode product data only**; the live catalogue is in the database), `uploadedProducts.js`/`uploadedProductData.js`/`localProductImages.js` (owner photos bundled in the repo), `productBuilders.js`, `demoListings.js` (empty on purpose), `collections.js` (routes, brand ids, nav, breadcrumbs), `quarterZipSizes.js`, `siteInfo.js` (demo contact details, all null; page meta), `faq.js` (static, used in both modes), `policies.js` (demo policy text; backend mode uses published `policy_pages` rows), `imageSizes.js`, `productImages.js`, `responsiveImages.js`, `productCopy.js`, `sampleCustomer.js`.
+- `src/lib/` `config.js` (mode selection and public-key safety checks), `checkout.js` (live checkout payloads, idempotency keys, error messages), `cartSync.js`, `auth.js`, `api.js`, `money.js` (**the only price formatter**; its delivery rules are demo-mode only, live prices and delivery come from the server quote), `collectionFilters.js` (URL <-> filter state, `sortProducts`), `scrollLock.js` (shared scroll lock: use it, never set `overflow` by hand), `search.js`, `lenisInstance.js`, `useDialogFocus.js`.
 - `public/images/` photos, `public/fonts/` self-hosted fonts. `docs/asset-sources.md` records photo provenance.
 
 ## Conventions
@@ -57,24 +65,26 @@ OLDVERGE is a watch and menswear brand (Pakistan, prices in PKR). This repo is a
 - Route transitions are keyed by pathname only, so filter changes update the page in place.
 
 ## Content pages and copy
-- One site-wide notice lives in the footer: "Displayed prices are samples. Orders are not open yet." Do not repeat it on every page; keep only short statements next to the action they explain (product page, bag, checkout).
-- `/contact` is a layout preview until a real channel exists: `siteInfo.contact` is all null and `VITE_CONTACT_FORM_ENDPOINT` is unset, so the form is labelled demo-only and sends nothing. The endpoint is accepted only if it is an `https:` URL. Never simulate a successful submission or show invented contact details.
-- The four policy pages (Shipping, Returns & Refunds, Privacy, Terms) are in `src/data/policies.js` and linked from the footer. Shipping and Returns say only that no orders are accepted yet; replace their text with the owner's real terms. Never invent delivery, return, refund or legal terms. The Privacy text must match what the code stores (it was corrected on 2026-10-18; re-check it whenever storage or forms change).
+- One site-wide notice lives in the footer. In backend mode it is the `notice.footer` store setting (production: "Cash on delivery and bank transfer available across Pakistan."); in demo mode it is "Displayed prices are samples. Orders are not open yet." (`src/data/site.js`). Do not repeat it on every page; keep only short statements next to the action they explain (product page, bag, checkout).
+- Contact details come from the `contact.*` store settings in backend mode, and the contact form posts to the `submit-contact` function. In demo mode `siteInfo.contact` is all null and the form is labelled demo-only unless `VITE_CONTACT_FORM_ENDPOINT` (https only) is set. Never simulate a successful submission or show invented contact details.
+- The four policy pages (Shipping, Returns & Refunds, Privacy, Terms) are linked from the footer. In backend mode their text is the owner-published `policy_pages` rows, edited in the admin app; `src/data/policies.js` is only the demo text and the fallback titles. Never invent delivery, return, refund or legal terms. The Privacy text must match what the code stores; re-check it whenever storage or forms change.
+- `src/data/faq.js` has two answer sets. Backend mode (`liveFaqGroups`) follows the ordering switch and the enabled checkout payment methods, and never states delivery times, charges or return terms: it links to the published policy pages and the checkout quote instead. Demo mode keeps the demo answers. Keep the answer ids identical in both (anchors like `/faq#sizing`).
 - Product cards are the photograph, then name and price on one line. No buttons, badges or text on top of a photo.
 - Product page follows the Hanger reference: large photo at its own proportions on the left, name and price on one row, colour/size, Add to bag, Buy now, description. Keep text minimal.
 - Do not describe the site as a demo or preview in the interface beyond the footer notice and the cart/checkout statements.
 
 ## Design skills (local, not in this repo)
-- The owner's `Downloads/oldv/.claude/skills/` holds UI UX Pro Max and context-engineering skills. Their suggestions never override the OLDVERGE identity: the "Liquid Glass" style recommendation was rejected as not minimal.
+- The owner's vault folder (`../.claude/skills/` from this repo) holds UI UX Pro Max and context-engineering skills. Their suggestions never override the OLDVERGE identity: the "Liquid Glass" style recommendation was rejected as not minimal.
 
-## Backend (Supabase, branch `feature/supabase-backend`)
+## Backend (Supabase, merged into `main`)
 - Two explicit modes (`src/lib/config.js`): demo when `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY` are unset (the sample storefront described below), backend when both are set. Backend failures show an error state and never fall back to sample data.
 - Schema/RLS in `supabase/migrations`, Edge Functions in `supabase/functions`, DB tests `npm run test:db` (embedded Postgres). Admin at `/admin` (`src/admin`, lazy chunk).
 - Docs: `docs/backend-architecture.md`, `backend-security.md`, `supabase-setup.md`, `vercel-supabase-deployment.md`, `frontend-backend-map.md`, `admin-owner-guide.md`, `commerce-operations.md`, `backend-verification.md`. Brain snapshot: `docs/brain/` (export only; edit `../brain/`).
-- `ordering_enabled` stays false until the owner approves selling. Secrets only in Supabase secrets, never `VITE_*`.
+- 17 migrations and 12 Edge Functions (`quote-order`, `create-order`, `order-status`, `submit-contact`, `newsletter-subscribe`/`-confirm`/`-unsubscribe`, `process-outbox`, `maintenance`, `payment-webhook` (refuses until a provider exists), `admin-upload-image`, `admin-approve-image`). Prices, stock, idempotency and order rules are enforced in SQL; the functions validate, rate-limit and call one RPC.
+- `ordering_enabled` is a database setting changed only through the admin readiness check. It is **on in production** (owner-approved 2026-11-13) and off on staging. Never change it without the owner's explicit instruction. Secrets only in Supabase secrets, never `VITE_*`.
 
-## Storefront journey (owner-approved demo, 2026-10-17)
-Frontend only: no real payment, orders, email or auth.
+## Storefront journey (demo mode only, owner-approved 2026-10-17)
+This section describes demo mode, not the live store. In demo mode there is no real payment, orders, email or auth.
 - Routes: `/shop`, `/shop/:category`, `/product/:slug`, `/cart`, `/checkout`, `/order-confirmation`, `/search`, `/account/*`, `/about`, `/faq`, `/contact`, `/pages/shipping|returns|track-order`, policies at `/shipping`, `/refund-policy`, `/privacy-policy`, `/terms-and-conditions`. Shopify-style aliases redirect (`/collections/*`, `/products/*`, `/pages/about|faq|contact`, `/policies/*`). `/wishlist` redirects to `/shop`; `/size-guide` redirects to `/faq#sizing`.
 - Cart lines are `{ productId, size, color, quantity }`; names, images and prices always come from `products.js` (`resolveLines`). "Buy now" uses a separate `directItem` and `/checkout?mode=buy-now`; it never touches the cart. A cart checkout clears the cart; a Buy now checkout clears nothing else. Quantity per line is capped at 9 and the UI says so.
 - Money: whole-PKR integers, `src/lib/money.js` (demo delivery options, PKR 10,000 free-standard-delivery threshold, taxes not calculated). No discount codes or invented promotions.
@@ -84,10 +94,10 @@ Frontend only: no real payment, orders, email or auth.
 - Ponytail: `--ov-ponytail` in `store.css` uses `local('Ponytail')` with a Quattrocento fallback. No licensed file exists; add `public/fonts/ponytail-regular.woff2` and a `url()` source to bundle it.
 
 ## Commerce rules
-- Never invent products, prices, reviews, stock, discounts, delivery terms or payment methods.
-- Keep the footer notice and the demo labels on checkout. Never add card fields or real payment until a provider is integrated.
+- Never invent products, prices, reviews, stock, discounts, delivery terms or payment methods. In production these are the owner's records in the database.
+- Keep the demo labels in demo mode. Never add card fields or online payment until a provider is integrated (live payment is COD and manual bank transfer only).
 - Never label a photo as a brand it does not show. Requested brands without verified photos/model data stay as an empty collection (`src/data/demoListings.js`).
-- Do not replace real photos with placeholders. Illustrations in ColorExplorer are labelled stand-ins; replace them with real photos via `quarterZipVariants.js`.
+- Do not replace real photos with placeholders. The homepage colour showcase (ColorExplorer, GarmentTurn) uses the owner's quarter-zip photos bundled in this repo, configured in `src/lib/quarterZipShowcase.js` (see `docs/quarter-zip-showcase.md`).
 - Never print or commit secrets. Document env var names only.
 
 ## Verification requirements
@@ -97,7 +107,7 @@ Before saying something works: `npm run lint`, `npm test`, `npm run build`, then
 See `CONTRIBUTING.md`. Stage intended paths only, check the staged diff for secrets and generated files, never force-push or rewrite published history.
 
 ## Known limitations
-See `docs/code-audit.md` and `docs/project-handover.md` section 8. Key ones: no real product photos (all images are Unsplash stand-ins that only approximate product names and colours; some watch dials show another brand's text; only `watch-casio-a168.jpg` is a close match); no listings or photos for Rolex, Patek Philippe, Cartier, Franck Muller, Best Win; no 3D viewer; no contact channel and no real shipping/returns terms (launch blockers).
+See `docs/code-audit.md`, `docs/project-handover.md` section 8 and "Still open" in `docs/production-setup-2026-11-13.md`. Current ones: newsletter signup is off until the live confirmation template and links are fixed; no monitoring/uptime alerts and no hosted restore drill yet; Vercel Hobby (non-commercial terms) and Supabase Free (pauses after 7 days without activity, no platform backups) were accepted for now; the Mailtrap sending token expires November 2027. The demo-mode images in `public/images/` include Unsplash stand-ins; live product photos are owner photos managed in Supabase Storage.
 
 ## Cart synchronization (2026-10-22)
 

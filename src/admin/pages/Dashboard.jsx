@@ -17,7 +17,7 @@ function CountList({ counts, empty = 'None in this period.' }) {
   );
 }
 
-function Readiness({ state }) {
+function Readiness({ state, orderingOn }) {
   const ready = state.data?.ready === true;
   const problems = describeProblems(state.data?.problems);
   return (
@@ -30,7 +30,7 @@ function Readiness({ state }) {
               <ul className="ovad-problems">
                 {problems.map((text) => <li key={text}>Fix: {text}.</li>)}
               </ul>
-            ) : <p>Every readiness check passes. Ordering is still off until the owner turns it on in Settings.</p>}
+            ) : <p>{orderingOn ? 'Every readiness check passes, and ordering is on.' : 'Every readiness check passes. Ordering is still off until the owner turns it on in Settings.'}</p>}
           </>
         ) : null}
       </LoadState>
@@ -49,6 +49,7 @@ export default function Dashboard() {
     if (!valid.ok) throw new Error(valid.reason);
     return gateway.rpc('admin_dashboard_stats', { p_from: valid.from, p_to: valid.to });
   }, [applied.from, applied.to]);
+  const recent = useLoad(() => gateway.rpc('admin_list_orders', { p_include_test: true, p_limit: 10, p_offset: 0 }), []);
   const attention = useLoad(() => gateway.rpc('admin_list_orders', { p_attention: true, p_include_test: true, p_limit: 10, p_offset: 0 }), []);
   const readiness = useLoad(() => gateway.rpc('admin_ordering_readiness'), []);
   const ordering = useLoad(() => gateway.query((db) => db.from('store_settings').select('value').eq('key', 'ordering_enabled').maybeSingle()), []);
@@ -80,6 +81,32 @@ export default function Dashboard() {
           <Button onClick={() => preset(30)}>Last 30 days</Button>
           <Button onClick={() => preset(90)}>Last 90 days</Button>
         </form>
+      </Card>
+
+      <Card title="Latest orders" actions={<><Button onClick={recent.reload}>Refresh</Button> <Link className="ovad-link" to="/admin/orders">All orders</Link></>}>
+        <LoadState loading={recent.loading} error={recent.error} data={recent.data} onRetry={recent.reload} empty={recent.data && recent.data.rows.length === 0} emptyText="No orders yet.">
+          {recent.data ? (
+            <TableWrap label="Latest orders">
+              <table className="ovad-table">
+                <thead><tr><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Customer</th><th scope="col">Phone</th><th scope="col">City</th><th scope="col">Total</th><th scope="col">Status</th></tr></thead>
+                <tbody>
+                  {recent.data.rows.map((row) => (
+                    <tr key={row.id}>
+                      <td><Link to={`/admin/orders/${row.id}`}>{row.order_number}</Link>{row.is_test ? <> <Badge tone="muted">test</Badge></> : null}</td>
+                      <td><DateText value={row.placed_at} /></td>
+                      <td>{row.customer_name}</td>
+                      <td>{row.customer_phone ? <a className="ovad-link" href={`tel:${row.customer_phone.replace(/[^0-9+]/g, '')}`}>{row.customer_phone}</a> : '—'}</td>
+                      <td>{[row.shipping_city, row.shipping_province].filter(Boolean).join(', ') || '—'}</td>
+                      <td><Money value={row.total_pkr} /></td>
+                      <td><StatusBadge value={row.fulfilment_status} /> <StatusBadge value={row.payment_status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          ) : null}
+        </LoadState>
+        <p className="ovad-note">Open an order for the full delivery address. Customer details are personal data: do not share or export them outside the store.</p>
       </Card>
 
       <div className="ovad-grid">
@@ -121,7 +148,7 @@ export default function Dashboard() {
           </LoadState>
         </Card>
 
-        <Readiness state={readiness} />
+        <Readiness state={readiness} orderingOn={orderingOn} />
       </div>
 
       <Card title="Orders that need attention" actions={<Link className="ovad-link" to="/admin/orders?attention=1">See all</Link>}>

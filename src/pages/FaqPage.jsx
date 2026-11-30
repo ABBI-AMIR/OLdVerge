@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { faqGroups } from '../data/faq.js';
+import { useSite } from '../data/site.js';
+import { isBackend } from '../lib/config.js';
 import Reveal from '../components/Reveal.jsx';
 
 function Answer({ segments }) {
@@ -9,7 +11,11 @@ function Answer({ segments }) {
 }
 
 export default function FaqPage() {
-  const groups = useMemo(() => faqGroups(), []);
+  // Re-derive when the store settings arrive or change (ordering switch, payment options).
+  const settings = useSite((state) => state.settings);
+  const paymentMethods = useSite((state) => state.paymentMethods);
+  const siteStatus = useSite((state) => state.status);
+  const groups = useMemo(() => faqGroups(), [settings, paymentMethods, siteStatus]); // eslint-disable-line react-hooks/exhaustive-deps
   const { hash } = useLocation();
   const [open, setOpen] = useState(() => (hash ? [hash.slice(1)] : []));
 
@@ -24,7 +30,7 @@ export default function FaqPage() {
   const toggle = (id) => setOpen((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
 
   return <main id="main-content" className="ov-page ov-faq">
-    <Reveal className="ov-page-head"><h1>Frequently asked questions</h1><p className="ov-page-intro">Answers about the range, ordering, delivery, returns and getting in touch. Delivery and return terms are not final yet, and the answers say so.</p></Reveal>
+    <Reveal className="ov-page-head"><h1>Frequently asked questions</h1><p className="ov-page-intro">{isBackend ? 'Answers about the range, ordering, delivery, returns and getting in touch.' : 'Answers about the range, ordering, delivery, returns and getting in touch. Delivery and return terms are not final yet, and the answers say so.'}</p></Reveal>
     {groups.map((group) => <Reveal as="section" className="ov-faq-group" key={group.id} aria-labelledby={`faq-group-${group.id}`}>
       <h2 id={`faq-group-${group.id}`}>{group.title}</h2>
       <div className="ov-faq-list">

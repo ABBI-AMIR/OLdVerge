@@ -174,6 +174,11 @@ describe('OrderSummaryView', () => {
     expect(html).toContain('href="/product/quarter-zip-olive"');
   });
 
+  it('shows the delivery phone number with the address', () => {
+    expect(render(pages.OrderSummaryView, '/', { order: { ...order, shipping_address: { ...order.shipping_address, phone: '0300 1234567' } } })).toContain('Phone: 0300 1234567');
+    expect(render(pages.OrderSummaryView, '/', { order })).not.toContain('Phone:');
+  });
+
   it('escapes customer-controlled text', () => {
     const html = render(pages.OrderSummaryView, '/', { order });
     expect(html).not.toContain('<script>');
