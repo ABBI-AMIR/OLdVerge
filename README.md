@@ -1,187 +1,158 @@
 # OLDVERGE — Storefront & Supabase Backend
 
-For the current SSR runtime and local-only load testing, see [SSR and load testing](docs/ssr-and-load-testing.md). Hosting verification and the isolated staging setup are documented in [hosting and staging](docs/hosting-and-staging.md). The domain's DNS and this repository's intended hosting differ; an active deployment has not yet been verified.
+The live OLDVERGE store at [oldverge.com](https://oldverge.com): watches and quarter zips for customers in Pakistan, priced in PKR. It is a React 19 + Vite 6 storefront with server-side rendering on Vercel, a Supabase backend (PostgreSQL 17, Auth, Storage, Edge Functions, Row Level Security) and an owner admin app.
 
-Production-ready storefront and backend integration for **OLDVERGE** watches and menswear (prices in PKR). Built with React 19 + Vite 6 and Supabase (PostgreSQL 17, Auth, Storage, Edge Functions, Row Level Security).
+**Status:** in production since 13 November 2026, with ordering open (cash on delivery and Allied Bank transfer). Staging is a separate Vercel project and a separate Supabase project. The full record is in [production setup](docs/production-setup-2026-11-13.md); hosting and staging are in [hosting and staging](docs/hosting-and-staging.md); the SSR runtime and load testing are in [SSR and load testing](docs/ssr-and-load-testing.md).
 
 ---
 
 ## 1. Architecture Overview
 
-OLDVERGE operates on a clean, dual-mode full-stack architecture:
-
-- **Frontend**: React 19, Vite 6, React Router 7, Zustand 5, Framer Motion 12, Lenis smooth scrolling, Lucide icons, and custom CSS design system (`--ov-espresso #30251F`, `--ov-ivory #F4F0E7`).
-- **Backend & Database**: Supabase PostgreSQL with 11 version-controlled migrations, Row Level Security (RLS) enabled on all exposed tables, capability tokens for guest orders, and private guest-access hashes.
-- **Authentication**: Supabase Auth with secure session handling, customer data isolation, and role-based access verification (`is_admin()`).
-- **Storage**: Supabase Storage with dedicated private buckets (`product-private`, `site-private`) for unapproved drafts and public buckets (`product-public`, `site-public`) for approved CDN delivery.
-- **Server Functions**: 11 Supabase Edge Functions handling order quoting, atomic checkout with inventory reservation, contact submissions, newsletter opt-in/opt-out, maintenance, and payment webhooks.
-- **Admin Portal**: Integrated at `/admin/*` (lazy-loaded), featuring Dashboard, Product Management, Variants, Inventory, Orders, Messages, Newsletter, Policies, Operations, and CSV Exports.
+- **Frontend**: React 19, Vite 6, React Router 7, Zustand 5, Framer Motion 12, Lenis smooth scrolling, Lucide icons and a hand-written CSS design system (`--ov-espresso #30251F`, `--ov-ivory #F4F0E7`).
+- **Server rendering**: public pages (home, shop, product, search, content and policy pages, sitemap) are rendered by `server/` through the Vercel function `api/render.js`, with a short in-memory cache. Account, checkout and admin pages render in the browser.
+- **Two modes** (`src/lib/config.js`): *backend mode* when the Supabase variables are set (production and staging), and *demo mode* without them: a sample storefront for local work that stores and sends nothing. Backend failures show an error state and never fall back to sample data.
+- **Database**: 17 version-controlled migrations in `supabase/migrations`, with Row Level Security on every exposed table. Prices, stock, idempotency and order rules are enforced in SQL functions.
+- **Authentication**: Supabase Auth for customers; admins are listed in `private.admin_members` and must use MFA.
+- **Storage**: private buckets for unapproved uploads and order files, and a public bucket (`product-public`) for approved product images.
+- **Edge Functions** (12): `quote-order`, `create-order`, `order-status`, `submit-contact`, `newsletter-subscribe`, `newsletter-confirm`, `newsletter-unsubscribe`, `process-outbox` (order email), `maintenance`, `payment-webhook` (refuses all calls until an online payment provider is added), `admin-upload-image`, `admin-approve-image`. Writes from the storefront require Cloudflare Turnstile.
+- **Email**: Mailtrap, sent from a queued outbox by an every-minute `pg_cron` job.
+- **Admin app**: `/admin/*` (lazy-loaded): Dashboard, Products, Variants, Images, Inventory, Orders, Messages, Newsletter, Policies, Operations, Settings and CSV Exports.
 
 ---
 
 ## 2. Requirements
 
-- **Node.js**: `^22.13.0 || >=24.0.0` (pinned in `.nvmrc`)
-- **npm**: Package lockfile v3 (`package-lock.json`)
+- **Node.js**: `^22.13.0 || >=24.0.0` (`.nvmrc` pins 22 for CI)
+- **npm**: lockfile v3 (`package-lock.json`)
 
 ---
 
 ## 3. Quick Start (Local Development)
 
-### Install dependencies
 ```sh
 npm ci
-```
-
-### Run the development server
-```sh
 npm run dev
 ```
-Open `http://localhost:5173`. By default, without Supabase credentials, the site runs in **demo mode** with local sample data.
+
+Open `http://localhost:5173`. Without Supabase variables the site runs in **demo mode** with local sample data. To work against a backend, copy `.env.example` to `.env.local` and set the public staging values (never production credentials for local experiments).
 
 ---
 
 ## 4. Test & Verification Commands
 
-All quality gates pass out-of-the-box:
-
 ```sh
-# Run unit and store tests (Vitest)
-npm test
-
-# Run full database test suite against embedded PostgreSQL 17 (103 tests)
-npm run test:db
-
-# Run ESLint (flat config)
-npm run lint
-
-# Build production bundle
-npm run build
-
-# Preview production build locally
-npm run preview
+npm run lint          # ESLint (flat config)
+npm test              # Vitest unit, store and SSR tests
+npm run test:db       # database tests against embedded PostgreSQL 17
+npm run build         # optimizes images, then builds the client (dist/) and the SSR bundle (server-dist/)
+npm run check:bundle  # initial JavaScript budget, after a build
+npm run check:secrets # scans for credentials before publishing
+npm start             # runs the built SSR server locally
 ```
 
 ---
 
-## 5. Environment Variables Configuration
+## 5. Environment Variables
 
-Copy `.env.example` to `.env.local` for local development. Never put server secrets in frontend `VITE_*` variables.
+Copy `.env.example` to `.env.local` for local development. Only `VITE_*` values reach the browser, and `src/lib/publicEnv.js` limits even those to the list below. Never put a server secret in a `VITE_*` variable.
 
-### Frontend (`.env.local` or Vercel Environment Variables)
-| Variable | Required | Description |
-|---|---|---|
-| `VITE_SUPABASE_URL` | Yes (for backend) | Supabase project URL (e.g. `https://xyzcompany.supabase.co`) |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Yes (for backend) | Supabase Anon / Publishable key (safe for browser) |
-| `VITE_CONTACT_FORM_ENDPOINT` | Optional | Custom HTTPS contact form webhook (demo mode fallback) |
-
-*Note: The frontend also accepts `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` if using the Vercel Supabase integration.*
-
-### Backend / Supabase Server Secrets (Edge Functions)
-Set these in the Supabase Dashboard (`Settings -> Edge Functions -> Secrets`) or via Supabase CLI:
+### Frontend and build (`.env.local` or Vercel Environment Variables)
 | Variable | Description |
 |---|---|
-| `SUPABASE_URL` | Project API URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Privileged service key for Edge Functions |
-| `TURNSTILE_SECRET_KEY` | Optional Cloudflare Turnstile key for checkout bot protection |
-| `RESEND_API_KEY` | Optional email delivery provider key |
+| `VITE_SUPABASE_URL` | Supabase project URL. Set with the key to switch on backend mode. |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable (anon) key, public by design. Secret or service-role keys are rejected. |
+| `VITE_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key. Required for production writes. |
+| `VITE_STORE_MODE` | Set to `demo` only for an intentional demo build without Supabase. |
+| `VITE_CONTACT_FORM_ENDPOINT` | Optional HTTPS form endpoint, demo mode only. |
+| `SITE_URL` | Server only. Canonical origin for SSR links, canonical tags and the sitemap. |
+| `OLDVERGE_DEPLOYMENT_TIER` | Server/build only. `staging` adds `noindex` and enforces staging isolation; `production` on the live project. |
+| `STAGING_SUPABASE_URL`, `PRODUCTION_SUPABASE_URL`, `OLDVERGE_PRODUCTION_BACKEND` | Build-time checks that a staging or preview build can never use the production backend. |
+
+The frontend also accepts the `NEXT_PUBLIC_SUPABASE_*` names set by the Vercel Supabase integration.
+
+### Edge Function secrets (Supabase only)
+Set in the Supabase dashboard (Edge Functions → Secrets) or with `supabase secrets set`. Names only; never commit values.
+
+| Variable | Description |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Provided by Supabase to every function. |
+| `TOKEN_SECRET` | At least 32 characters. Signs guest order-access tokens and salts rate-limit keys. |
+| `CRON_SECRET` | Authorises the scheduled `process-outbox` and `maintenance` calls. |
+| `ALLOWED_ORIGINS` | Comma-separated storefront origins for CORS and the Turnstile hostname check. |
+| `TURNSTILE_SECRET_KEY` | Turnstile secret. Without it, writes are refused (except in an isolated `ORDER_TEST_MODE`). |
+| `ORDER_EMAIL_*`, `MAILTRAP_*`, `COMMERCE_EMAIL_*` | Email provider settings; see `supabase/email-secrets.example`. |
 
 ---
 
 ## 6. Supabase Project Setup & Database Migrations
 
-### Option A: Complete Database Setup via SQL Editor (Recommended)
-1. In your [Supabase Dashboard](https://supabase.com), open **SQL Editor**.
-2. Open [`supabase/full-schema-setup.sql`](supabase/full-schema-setup.sql).
-3. Copy the entire file content, paste it into the SQL Editor, and click **Run**.
-4. This executes all 11 chronological migrations:
-   - `01_core_catalog`: Categories, brands, products, variants, images.
-   - `02_accounts_admin_config`: Profiles, addresses, store settings, policies.
-   - `03_orders_inventory_support`: Orders, items, inventory, rate limits, outbox.
-   - `04_catalog_checkout_functions`: RPCs for availability, quote, checkout.
-   - `05_admin_functions`: RPCs for product, inventory, and order operations.
-   - `06_admin_queries`: Read queries with admin role verification.
-   - `07_rls_grants_storage`: Row Level Security policies and bucket permissions.
-   - `08_profile_backfill`: Trigger to automatically create customer profile on signup.
-   - `09_image_integrity`: Checksum and image metadata verification guards.
-   - `10_security_review_fixes`: Rate limit spoofing guards, per-contact order limit.
-   - `11_customer_cart`: Multi-device customer cart persistence and atomic merging.
+The production and staging databases already have every migration applied. Add schema changes as **new forward migrations**; never edit a recorded migration.
 
-### Option B: Supabase CLI
+### New, empty project: Supabase CLI (recommended)
 ```sh
 supabase link --project-ref <your-project-ref>
 supabase db push
 ```
 
+### New, empty project: SQL Editor
+[`supabase/full-schema-setup.sql`](supabase/full-schema-setup.sql) is all 17 migrations concatenated in order. Run it **only on a fresh empty database**. Never replay it against an existing project: compare the schema instead with `npm run schema:reference`, `npm run schema:compare` and `supabase/reconciliation/postconditions.sql` (see [schema reconciliation](docs/staging-schema-reconciliation-2026-10-23.md)).
+
 ---
 
-## 7. Seeding Catalogue & Uploading Assets
+## 7. Seeding Catalogue & Uploading Assets (new projects only)
 
-### 1. Seed Initial Products & Policies
-In the Supabase SQL Editor, run [`supabase/seed.sql`](supabase/seed.sql).
-To publish the sample products for preview browsing, also execute [`supabase/seed-demo-publish.sql`](supabase/seed-demo-publish.sql).
+Production was not seeded: its catalogue was copied from staging's published content (see the production record). For a fresh development or test project:
 
-### 2. Migrate Media to Supabase Storage
-Run the asset migration script to verify and upload product images to Supabase Storage:
+1. Run [`supabase/seed.sql`](supabase/seed.sql), and [`supabase/seed-demo-publish.sql`](supabase/seed-demo-publish.sql) to publish the sample products.
+2. Upload the sample images to Storage:
 ```sh
-# Dry run verification (verifies checksums and dimensions)
-npm run assets:dry-run
-
-# Upload to Supabase Storage (requires shell environment variables)
-export SUPABASE_URL=https://<your-project>.supabase.co
-export SUPABASE_SECRET_KEY=sb_secret_...
+npm run assets:dry-run   # verifies checksums and dimensions
+# then, with SUPABASE_URL and SUPABASE_SECRET_KEY set in the shell (never in a file in this repo):
 node scripts/migrate-assets.mjs --apply --publish-samples
 ```
+
+Live product photos are uploaded and approved in the admin app and stored in Supabase Storage, not in this repository.
 
 ---
 
 ## 8. Creating the First Administrator
 
-To grant administrative access to an account:
-1. Sign up a user in the storefront or Supabase Auth.
-2. In the Supabase SQL Editor, run:
+1. Sign up a user in the storefront and confirm the email.
+2. In the Supabase SQL Editor:
 ```sql
 insert into private.admin_members (user_id, role)
 select id, 'owner' from auth.users where email = 'your-email@example.com';
 ```
-3. Navigate to `/admin` to access the admin portal.
+3. Open `/admin` and enrol MFA when asked. See the [admin owner guide](docs/admin-owner-guide.md).
 
 ---
 
-## 9. Deployment Instructions
+## 9. Deployment
 
 ### Frontend (Vercel)
-1. Push this repository to GitHub.
-2. Import the project into Vercel.
-3. Configure the Framework Preset as **Vite**.
-4. Set the Root Directory as `oldv` (or the folder containing `package.json`).
-5. Add the environment variables:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_PUBLISHABLE_KEY`
-6. `vercel.json` already contains the SPA route rewrite (`/(.*) -> /index.html`), preventing 404s on direct navigation.
+- Staging and production are **separate Vercel projects** built from this repository, each with its own environment variables and function region (production `bom1`, staging `hnd1`). Do not add `regions` to `vercel.json`.
+- Git deployments from `main` are **disabled** in `vercel.json`. Deploy with the Vercel CLI from a clean upload folder made by `scripts/prepare-staging-deploy.mjs` (sources only, secret scan, `.env*` excluded), then `vercel deploy --prod` in the linked project. Details: [production setup](docs/production-setup-2026-11-13.md) and [hosting and staging](docs/hosting-and-staging.md).
+- `vercel.json` sets the build (`npm ci`, `npm run build`, output `dist`), the security headers, and the routes that send every page to the SSR function `api/render.js`. `server-dist/` is packaged into that function and is never served as static content.
 
 ### Edge Functions
-Deploy Edge Functions to Supabase:
 ```sh
-supabase functions deploy quote-order
-supabase functions deploy create-order
-supabase functions deploy order-status
-supabase functions deploy newsletter-subscribe
-supabase functions deploy submit-contact
-supabase functions deploy admin-bulk-ops
-supabase functions deploy admin-upload-image
-supabase functions deploy maintenance
+supabase functions deploy   # deploys every function in supabase/functions
 ```
+`supabase/config.toml` sets `verify_jwt = false`; authorisation happens in the shared handlers.
+
+### Backups
+Production is on the Supabase Free plan with no platform backups. Weekly logical backups run on the owner's machine; see [backups](docs/backups.md). Backups contain personal data and must never be committed: this repository is public.
 
 ---
 
-## 10. Security & Compliance Highlights
+## 10. Security Highlights
 
-- **Row Level Security (RLS)**: Enforced across 100% of tables. Anonymous visitors can only read published products, categories, active shipping rates, and published policies.
-- **Customer Privacy**: Customers can strictly read and write only their own profiles, addresses, cart items, and placed orders.
-- **Privilege Separation**: Privileged keys (`service_role`, `sb_secret`) are forbidden from frontend code and build configuration. The browser bundle only carries the public publishable key.
-- **Idempotency & Concurrency**: Checkout operations use atomic server-side transactions (`create_order_atomic`) with idempotency keys and row-level locks (`for update`) on inventory to prevent overselling and double charges.
-- **Rate Limiting**: IP and contact-level sliding window rate limits on sensitive endpoints (`submit-contact`, `quote-order`, `create-order`).
+- **Row Level Security** on every exposed table. Anonymous visitors can read only published catalogue content, shipping options and published policies.
+- **Customer privacy**: customers can read and change only their own profile, addresses, cart and orders. Guests reach an order only with its access token, which travels in the URL fragment and is stored only as a hash.
+- **Privilege separation**: secret and service-role keys are rejected by the frontend configuration and never reach the browser bundle.
+- **Checkout integrity**: `create_order` locks inventory rows in a fixed order, re-checks stock, recalculates the total on the server and rejects a changed total. Idempotency keys stop double submissions from creating two orders.
+- **Abuse limits**: per-IP limits on every function, per-contact limits on orders, Turnstile on storefront writes, and a honeypot on the contact and newsletter forms. The rate limiter refuses requests if it cannot answer.
+- **Headers**: CSP, `X-Frame-Options: DENY`, `nosniff`, a strict referrer policy and a restrictive permissions policy on every response.
 
 ## Cart synchronization (2026-10-22)
 
@@ -189,7 +160,7 @@ Apply migration `20261022000100_cart_sync.sql` before deploying this frontend (a
 
 ## Security and operations update (2026-10-22)
 
-See `docs/security-operations-changes.md` for the new migration, mandatory admin MFA, required production bot verification, explicit build configuration, atomic address saves, newsletter confirmation, CI checks and maintenance setup. These instructions supersede earlier permissive defaults. Hosted rollout and provider configuration remain outstanding.
+See `docs/security-operations-changes.md` for the new migration, mandatory admin MFA, required production bot verification, explicit build configuration, atomic address saves, newsletter confirmation, CI checks and maintenance setup. These instructions supersede earlier permissive defaults. All of this is now live in production.
 
 ## Performance and catalogue paging (2026-10-22)
 

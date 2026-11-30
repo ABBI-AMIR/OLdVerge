@@ -280,6 +280,9 @@ describe('order lifecycle, stock semantics and payment events', () => {
       expect(next.rows.length).toBeGreaterThanOrEqual(1);
       const none = await rpc('admin_list_orders', ["%' or 1=1 --", null, null, null, true, 25, 0]);
       expect(none.total).toBe(0);
+      expect(page.rows[0]).toMatchObject({ customer_phone: '+92 300 1234567', shipping_city: 'Lahore', shipping_province: 'Punjab' });
+      const byPhone = await rpc('admin_list_orders', ['0300-1234567'.replace(/^0/, ''), null, null, null, true, 25, 0]);
+      expect(byPhone.total).toBeGreaterThanOrEqual(3);
       await expectDenied(asUser(db.main, ids.customerA, (c) => c.query('select public.admin_list_orders()')));
     });
 

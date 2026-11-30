@@ -7,7 +7,7 @@ const money = (value) => formatPrice(Number(value) || 0);
 
 function AddressBlock({ address }) {
   if (!address || typeof address !== 'object') return null;
-  const lines = [address.recipient, address.line1, address.line2, [address.city, address.province, address.postal_code].filter(Boolean).join(', '), address.country === 'PK' || !address.country ? 'Pakistan' : address.country];
+  const lines = [address.recipient, address.line1, address.line2, [address.city, address.province, address.postal_code].filter(Boolean).join(', '), address.country === 'PK' || !address.country ? 'Pakistan' : address.country, address.phone ? `Phone: ${address.phone}` : null];
   return <address>{lines.filter(Boolean).map((line, index) => <span key={`${index}-${line}`}>{index > 0 && <br />}{String(line)}</span>)}</address>;
 }
 
