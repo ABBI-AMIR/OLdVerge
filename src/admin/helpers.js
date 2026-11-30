@@ -261,3 +261,19 @@ export function parseProvinces(text) {
 export const provincesToText = (provinces) => (Array.isArray(provinces) ? provinces.join(', ') : '');
 
 export const shortId = (id) => String(id ?? '').slice(0, 8);
+
+// ---------------------------------------------------------------- delivery address
+/**
+ * The delivery address saved with an order (exactly as the customer entered it at checkout), as display lines:
+ * address line 1, line 2, "city, province postal", country. Empty parts are skipped; the recipient and delivery
+ * phone are returned separately so lists can show them only when they differ from the customer's own details.
+ */
+export function deliveryAddress(address) {
+  if (!address || typeof address !== 'object' || Array.isArray(address)) return { recipient: null, phone: null, lines: [] };
+  const text = (value) => (value === null || value === undefined || String(value).trim() === '' ? null : String(value).trim());
+  const place = [text(address.city), [text(address.province), text(address.postal_code)].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const country = !address.country || address.country === 'PK' ? 'Pakistan' : text(address.country);
+  const lines = [text(address.line1), text(address.line2), place || null].filter(Boolean);
+  if (lines.length) lines.push(country);
+  return { recipient: text(address.recipient), phone: text(address.phone), lines };
+}

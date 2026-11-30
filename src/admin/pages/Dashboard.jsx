@@ -6,6 +6,7 @@ import { useAdmin, useLoad } from '../hooks.js';
 import { describeProblems } from '../errors.js';
 import { defaultRange, validateRange } from '../helpers.js';
 import { Badge, Button, Card, DateText, LoadState, Money, PageHeader, StatusBadge, TableWrap, TextInput } from '../ui.jsx';
+import { DeliveryAddressCell } from './Orders.jsx';
 
 function CountList({ counts, empty = 'None in this period.' }) {
   const entries = Object.entries(counts || {});
@@ -88,7 +89,7 @@ export default function Dashboard() {
           {recent.data ? (
             <TableWrap label="Latest orders">
               <table className="ovad-table">
-                <thead><tr><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Customer</th><th scope="col">Phone</th><th scope="col">City</th><th scope="col">Total</th><th scope="col">Status</th></tr></thead>
+                <thead><tr><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Customer</th><th scope="col">Phone</th><th scope="col">Deliver to</th><th scope="col">Total</th><th scope="col">Status</th></tr></thead>
                 <tbody>
                   {recent.data.rows.map((row) => (
                     <tr key={row.id}>
@@ -96,7 +97,7 @@ export default function Dashboard() {
                       <td><DateText value={row.placed_at} /></td>
                       <td>{row.customer_name}</td>
                       <td>{row.customer_phone ? <a className="ovad-link" href={`tel:${row.customer_phone.replace(/[^0-9+]/g, '')}`}>{row.customer_phone}</a> : '—'}</td>
-                      <td>{[row.shipping_city, row.shipping_province].filter(Boolean).join(', ') || '—'}</td>
+                      <td><DeliveryAddressCell row={row} /></td>
                       <td><Money value={row.total_pkr} /></td>
                       <td><StatusBadge value={row.fulfilment_status} /> <StatusBadge value={row.payment_status} /></td>
                     </tr>
@@ -106,7 +107,7 @@ export default function Dashboard() {
             </TableWrap>
           ) : null}
         </LoadState>
-        <p className="ovad-note">Open an order for the full delivery address. Customer details are personal data: do not share or export them outside the store.</p>
+        <p className="ovad-note">The delivery address is exactly what the customer entered at checkout. Customer details are personal data: do not share or export them outside the store.</p>
       </Card>
 
       <div className="ovad-grid">
