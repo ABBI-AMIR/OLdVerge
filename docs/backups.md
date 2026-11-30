@@ -18,13 +18,16 @@ It reads with `supabase db query --read-only` and the authenticated CLI Storage 
 
 | Item | Value |
 | --- | --- |
-| Task Scheduler task | `OLDVERGE weekly backup`, Sundays 03:00, runs at the next opportunity if the PC was off, network required |
+| Task Scheduler task | `OLDVERGE weekly backup`: checks **daily at 13:00** and **10 minutes after sign-in**; runs at the next opportunity if the PC was off; allowed on battery and not stopped when the laptop switches to battery; network required; one instance at a time, 1-hour limit |
+| Rule | The runner makes a backup only when the newest folder with a `COMPLETE` marker is older than 6 days (`-Force` overrides), so a missed week is caught up at the next check instead of waiting another week |
 | Runner | `D:\oldv-backups\run-weekly-backup.ps1` (outside the repo) |
 | Output | `D:\oldv-backups\production\<UTC timestamp>`, newest 8 kept |
-| Log | `D:\oldv-backups\backup.log` |
+| Log | `D:\oldv-backups\backup.log` (a check that finds a fresh backup exits without logging) |
 | CLI | `D:\oldv-backups\bin\supabase.exe` (Supabase CLI 3.1.0; Windows Application Control blocks fresh npx downloads of the CLI on this machine, this copy is allowed) |
 
 The backup only runs while this PC is on and the CLI login is valid. Check `backup.log` occasionally. A copy of the newest folder on another disk or a private cloud drive protects against losing the PC.
+
+**Why the schedule changed (2026-11-30).** The original task (Sundays 03:00) used Windows' laptop defaults: do not start on battery, stop when switching to battery. The 15 Nov run never started and the 29 Nov run started after the laptop woke from sleep and was terminated (`0xC000013A`), so the newest backup was a week old and did not include the first customer orders. A manual backup was taken the same day and the task was re-registered as above.
 
 Run one manually:
 
@@ -53,6 +56,7 @@ Restoring into the existing production project after data loss means first makin
 | --- | --- | --- |
 | 2026-11-13 | production, 41 tables, 221 rows, 36 Storage objects | `scripts/restore-drill.mjs` restored 38 tables / 218 rows into a disposable local PostgreSQL with all 16 migrations, zero row-count mismatches. The three Auth tables were skipped because the local shim models only part of Supabase Auth. |
 | 2026-11-13 | same, scheduled-task run | Same result. |
+| 2026-11-30 | production after launch, 41 tables, 330 rows (first customer orders included), 40 Storage objects | Local restore drill with all 17 migrations: 38 tables / 327 rows, zero row-count mismatches; Auth tables skipped as before. |
 | 2026-11-13 | hosted permission check | `set local session_replication_role = replica` is permitted for the CLI's `postgres` login on the production project (checked inside a rolled-back transaction). |
 
 Not yet drilled: a full hosted restore including Auth tables and Storage upload, because the organisation's two free projects are both in use. Do it when a spare project is available (for example a temporary project deleted afterwards).
